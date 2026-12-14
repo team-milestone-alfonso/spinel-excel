@@ -32,7 +32,7 @@ module SpinelExcel
 
     def cell(row, column)
       Address.validate(row, column)
-      node = @cells[Address.format(row, column)]
+      node = @cells[cell_key(row, column)]
       return nil if node.nil?
 
       type = node.attributes["t"]
@@ -54,16 +54,15 @@ module SpinelExcel
 
     def set_cell(row, column, value)
       Address.validate(row, column)
-      address = Address.format(row, column)
-      node = @cells[address]
+      node = @cells[cell_key(row, column)]
       if (!node.nil? && !OOXML.child(node, "f", @namespace).nil?) || formula_range?(row, column)
-        raise UnsupportedError, "Cannot edit formula cell #{address}"
+        raise UnsupportedError, "Cannot edit formula cell #{Address.format(row, column)}"
       end
 
       return nil if node.nil? && value.nil?
 
       type, text = cell_content(value)
-      node = insert_cell(row, column, address) if node.nil?
+      node = insert_cell(row, column, Address.format(row, column)) if node.nil?
       OOXML.children(node, "v", @namespace).each { |child| node.delete(child) }
       OOXML.children(node, "is", @namespace).each { |child| node.delete(child) }
       if type.nil?
@@ -90,6 +89,10 @@ module SpinelExcel
 
     private
 
+    def cell_key(row, column)
+      (row - 1) * Address::MAX_COLUMN + column
+    end
+
     def index_cells
       OOXML.children(@sheet_data, "row", @namespace).each do |row_node|
         number = row_node.attributes["r"]
@@ -109,9 +112,8 @@ module SpinelExcel
             raise FormatError, "Invalid or out-of-order cell #{reference.inspect} in row #{row}"
           end
           column = cell_column
-          address = Address.format(row, column)
-          cell_node.add_attribute("r", address) if reference.nil?
-          @cells[address] = cell_node
+          cell_node.add_attribute("r", Address.format(row, column)) if reference.nil?
+          @cells[cell_key(row, column)] = cell_node
           formula = OOXML.child(cell_node, "f", @namespace)
           unless formula.nil?
             range = formula.attributes["ref"]
@@ -140,7 +142,13 @@ module SpinelExcel
       when nil, "n"
         number = text.strip
         return nil if number.empty?
-        return number.to_i if number.match?(INTEGER)
+        if number.bytesize <= 20 && number.match?(INTEGER)
+          begin
+            return number.to_i
+          rescue RangeError
+            # Excel numbers can exceed Spinel's integer range.
+          end
+        end
         if number.match?(NUMBER)
           float = number.to_f
           return float if float.finite?
@@ -211,7 +219,7 @@ module SpinelExcel
       insert_before_or_append(row_node, later, node)
       row_node.delete_attribute("spans")
       expand_dimension(row, column)
-      @cells[address] = node
+      @cells[cell_key(row, column)] = node
       node
     end
 

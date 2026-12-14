@@ -40,7 +40,7 @@ def fixture(path):
         "_rels/.rels": f"""<Relationships xmlns="{PACKAGE}">
           <Relationship Id="rId1" Type="{office}/officeDocument" Target="book/main.xml"/>
         </Relationships>""",
-        "book/main.xml": f"""<m:workbook xmlns:m="{main}" xmlns:rel="{office}">
+        "book/main.xml": f"""\ufeff<m:workbook xmlns:m="{main}" xmlns:rel="{office}">
           <m:sheets><m:sheet name="데이터" sheetId="5" rel:id="a"/>
           <m:sheet name="Chart" sheetId="1" rel:id="b"/>
           <m:sheet name="Other" sheetId="2" rel:id="c" state="hidden"/></m:sheets>
@@ -57,10 +57,10 @@ def fixture(path):
           <m:r><m:t xml:space="preserve">text </m:t></m:r>
           <m:rPh sb="0" eb="1"><m:t>phonetic</m:t></m:rPh></m:si></m:sst>""",
         EDITED_SHEET: f"""<m:worksheet xmlns:m="{main}" xmlns:rel="{office}">
-          <m:dimension ref="A1:L5"/><m:sheetData>
-            <m:row r="1" spans="1:12">
+          <m:dimension ref="A1:P5"/><m:sheetData>
+            <m:row r="1" spans="1:16">
               <m:c r="A1" s="0" t="s"><m:v>0</m:v></m:c>
-              <m:c r="B1" s="0"><m:v>12</m:v></m:c>
+              <alt:c xmlns:alt="{main}" r="B1" s="0"><alt:v>12</alt:v></alt:c>
               <m:c r="C1"><m:v>-1.25e2</m:v></m:c>
               <m:c r="D1" t="b"><m:v>1</m:v></m:c>
               <m:c r="E1" t="inlineStr"><m:is><m:t>inline &lt;text&gt;</m:t></m:is></m:c>
@@ -71,10 +71,17 @@ def fixture(path):
               <m:c r="J1" t="b"><m:v>0</m:v></m:c>
               <m:c r="K1"><m:f t="array" ref="K1:K2">ROW(K1:K2)</m:f><m:v>1</m:v></m:c>
               <m:c r="L1" t="str"><m:f>""</m:f><m:v/></m:c>
+              <m:c r="M1"><m:v>100000000000000000000</m:v></m:c>
+              <m:c r="N1"><m:v>1e20</m:v></m:c>
+              <m:c r="O1"><m:v>10000000000000000000</m:v></m:c>
+              <m:c r="P1"><m:v>-100000000000000000000</m:v></m:c>
             </m:row>
-            <m:row r="4"><m:c r="D4"><m:v>44</m:v></m:c></m:row>
+            <m:row r="4"><c xmlns="{main}" r="D4"><v>44</v></c></m:row>
             <m:row><m:c r="D5"/><m:c><m:v>45</m:v></m:c></m:row>
           </m:sheetData><m:legacyDrawing rel:id="vml"/>
+          <m:extLst><m:ext uri="urn:fixture" xmlns:x="urn:fixture">
+            <x:이름 x:속성="한글 &amp; 🙂"><![CDATA[한글 <text>]]></x:이름>
+          </m:ext></m:extLst>
         </m:worksheet>""",
         "book/charts/overview.xml": f'<m:chartsheet xmlns:m="{main}"/>',
         "outside.xml": f"""<worksheet xmlns="{main}"><sheetData><row r="1">
@@ -182,6 +189,9 @@ def run(compiler):
                 assert [cell.get("r") for cell in rows[3]] == ["B5", "D5", "E5"]
                 assert rows[0][0].get("s") == "0" and rows[0][1].get("s") == "0"
                 assert sheet.find("{*}legacyDrawing") is not None
+                extension = sheet.find(".//{urn:fixture}이름")
+                assert extension.get("{urn:fixture}속성") == "한글 & 🙂"
+                assert extension.text == "한글 <text>"
 
 
 if __name__ == "__main__":

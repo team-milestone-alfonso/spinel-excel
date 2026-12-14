@@ -1,4 +1,5 @@
 require "rexml/document"
+require_relative "ooxml_source" if RUBY_ENGINE == "spinel"
 
 module SpinelExcel
   module Address
@@ -62,7 +63,11 @@ module SpinelExcel
       unless xml.valid_encoding? && !xml.include?("\x00")
         raise UnsupportedError, "OOXML part #{part} must use UTF-8"
       end
-      doc = REXML::Document.new(xml)
+      doc = if RUBY_ENGINE == "spinel"
+        OOXMLParser.new(xml, REXML::Document.new).parse
+      else
+        REXML::Document.new(xml)
+      end
       raise FormatError, "OOXML part #{part} must have a root element" if doc.root.nil?
       encoding = doc.encoding.upcase
       unless encoding == "UTF-8" || encoding == "US-ASCII"
@@ -87,11 +92,36 @@ module SpinelExcel
     end
 
     def self.children(parent, name, namespace)
-      parent.elements.to_a.select { |node| node.name == name && node.namespace == namespace }
+      inherited = parent.namespaces
+      parent.children.select do |node|
+        node.is_a?(REXML::Element) && node.name == name && namespace_uri(node, inherited) == namespace
+      end
     end
 
     def self.child(parent, name, namespace)
-      parent.elements.to_a.find { |node| node.name == name && node.namespace == namespace }
+      parent.children.find do |node|
+        node.is_a?(REXML::Element) && node.name == name && namespace_uri(node) == namespace
+      end
+    end
+
+    # Siblings share their parent's namespace map. For a single child, find
+    # only its own binding instead of building a full map at each ancestor.
+    def self.namespace_uri(node, inherited = nil)
+      prefix = node.prefix
+      key = prefix.empty? ? "xmlns" : prefix
+      declaration = prefix.empty? ? "xmlns" : "xmlns:#{prefix}"
+      unless inherited.nil?
+        binding = node.attributes[declaration] || inherited[key]
+        return binding.nil? && prefix.empty? ? "" : binding
+      end
+
+      while node.is_a?(REXML::Element)
+        binding = node.attributes[declaration]
+        return binding unless binding.nil?
+
+        node = node.parent
+      end
+      prefix.empty? ? "" : nil
     end
 
     def self.element(parent, name)
@@ -100,7 +130,10 @@ module SpinelExcel
     end
 
     def self.text_value(element)
-      element.texts.map { |text| text.value }.join
+      texts = element.texts
+      return texts[0].value if texts.length == 1
+
+      texts.map { |text| text.value }.join
     end
 
     def self.relationship_type?(type, name)
@@ -175,8 +208,8 @@ module SpinelExcel
     # An OOXML string can be a single text node or a series of rich text runs.
     def self.string(element, namespace)
       output = +""
-      element.elements.to_a.each do |child_element|
-        next unless child_element.namespace == namespace
+      element.children.each do |child_element|
+        next unless child_element.is_a?(REXML::Element) && namespace_uri(child_element) == namespace
 
         if child_element.name == "t"
           output << decode_string(text_value(child_element))
